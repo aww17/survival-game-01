@@ -1,17 +1,21 @@
 // Drawing only: the vale's state and screen in, pixels out. The 1280x720 field is scaled to fit the
-// window and centred. The art is flat canvas shapes with soft radial light: a mossy vale under a sky
-// that turns from pale noon to rose dusk to a deep cold night, mist that drifts, a lonely beacon at the
-// middle throwing warm wind-light, and the keeper's wick-lamp carried by hand. The whole HUD is drawn in
-// the world's own palette and shapes, so the readouts and the vale read as one picture. No animation is
-// stored: every frame is painted from the world the simulation handed over.
+// window and centred. Every pixel of the field is top-down ground seen from above: a mossy loam vale
+// with soft blotches and grass strokes spread evenly across it, tinted by the turning day so it reads
+// noon-green, then warm dusk, then a dark cold blue-green night, then a muted dawn. Mist drifts low over
+// that ground, a lonely beacon at the middle throws warm wind-light, and the keeper's wick-lamp is
+// carried by hand. The whole HUD is drawn in the world's own palette and shapes, so the readouts and the
+// vale read as one picture. No animation is stored: every frame is painted from the world the simulation
+// handed over.
 import { FIELD, FONT, PALETTE, PLAYER } from './config.js';
 import { dayPhase } from './world.js';
 
-const SKY = {
-  day: ['#b7cfa9', '#dae6c9'],
-  dusk: ['#c0757e', '#f0b183'],
-  night: ['#151b34', '#222a4a'],
-  dawn: ['#5b6c86', '#d8b7a2'],
+// The vale's own ground colours, one per stretch of the day. The beacon's light and the gathered things
+// sit on top of these; the ground only changes its tint as the day turns.
+const GROUND = {
+  day: { base: '#4d6350', lit: '#6d8a66', dark: '#33422f' },
+  dusk: { base: '#6a5648', lit: '#8f7360', dark: '#45362f' },
+  night: { base: '#1b2a31', lit: '#2b4147', dark: '#111c24' },
+  dawn: { base: '#4b5d58', lit: '#6b8179', dark: '#34433f' },
 };
 
 const TAU = Math.PI * 2;
@@ -20,7 +24,7 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-function hexMix(a, b, t) {
+function mixHex(a, b, t) {
   const pa = parseInt(a.slice(1), 16);
   const pb = parseInt(b.slice(1), 16);
   const r = Math.round(lerp((pa >> 16) & 255, (pb >> 16) & 255, t));
@@ -29,35 +33,38 @@ function hexMix(a, b, t) {
   return `rgb(${r},${g},${bl})`;
 }
 
-function skyFor(clock) {
+// The day phase drives how the ground is tinted: base, lit and dark are all soil colours, and the
+// darkness/light weights running beside them time the night veil and the warm fire-light over the soil.
+function groundTone(clock) {
   const p = dayPhase(clock);
-  let from = SKY.day;
-  let to = SKY.day;
+  let from = GROUND.day;
+  let to = GROUND.day;
   let t = 0;
   if (p < 0.08) {
-    from = SKY.dawn;
-    to = SKY.day;
+    from = GROUND.dawn;
+    to = GROUND.day;
     t = p / 0.08;
   } else if (p >= 0.5 && p < 0.6) {
-    from = SKY.day;
-    to = SKY.dusk;
+    from = GROUND.day;
+    to = GROUND.dusk;
     t = (p - 0.5) / 0.1;
   } else if (p >= 0.6 && p < 0.7) {
-    from = SKY.dusk;
-    to = SKY.night;
+    from = GROUND.dusk;
+    to = GROUND.night;
     t = (p - 0.6) / 0.1;
   } else if (p >= 0.7 && p < 0.9) {
-    from = SKY.night;
-    to = SKY.night;
+    from = GROUND.night;
+    to = GROUND.night;
     t = 0;
   } else if (p >= 0.9) {
-    from = SKY.night;
-    to = SKY.dawn;
+    from = GROUND.night;
+    to = GROUND.dawn;
     t = (p - 0.9) / 0.1;
   }
   return {
-    top: hexMix(from[0], to[0], t),
-    bottom: hexMix(from[1], to[1], t),
+    base: mixHex(from.base, to.base, t),
+    lit: mixHex(from.lit, to.lit, t),
+    dark: mixHex(from.dark, to.dark, t),
     darkness: p < 0.5 ? 0 : p < 0.6 ? (p - 0.5) / 0.1 : p < 0.9 ? 1 : 1 - (p - 0.9) / 0.1,
     light: p < 0.5 ? 1 : p < 0.6 ? 1 - (p - 0.5) / 0.1 : p < 0.9 ? 0 : (p - 0.9) / 0.1,
   };
@@ -133,69 +140,60 @@ export function createRenderer(canvas) {
     context.fillStyle = fill;
     context.fillRect(x, y, Math.max(0, Math.min(1, frac)) * w, h);
   }
-  /** The sky, its drifting clouds of dust, and the faint far ridge: a mood the rest of the vale sits under. */
-  function drawSky(theme, clock) {
-    const g = context.createLinearGradient(0, 0, 0, FIELD.height);
-    g.addColorStop(0, theme.top);
-    g.addColorStop(1, theme.bottom);
-    context.fillStyle = g;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
 
-    // far ridge line, two soft humps
-    context.fillStyle = 'rgba(30,40,44,0.35)';
-    context.beginPath();
-    context.moveTo(0, FIELD.height * 0.62);
-    context.quadraticCurveTo(FIELD.width * 0.18, FIELD.height * 0.42, FIELD.width * 0.36, FIELD.height * 0.6);
-    context.quadraticCurveTo(FIELD.width * 0.52, FIELD.height * 0.74, FIELD.width * 0.7, FIELD.height * 0.5);
-    context.quadraticCurveTo(FIELD.width * 0.86, FIELD.height * 0.34, FIELD.width, FIELD.height * 0.58);
-    context.lineTo(FIELD.width, FIELD.height);
-    context.lineTo(0, FIELD.height);
-    context.closePath();
-    context.fill();
-
-    // drifting dust motes, seeded from the clock so they never jump
-    for (let index = 0; index < 46; index += 1) {
-      const t = clock * 0.12 + index * 0.137;
-      const mx = (Math.sin(t) * 0.5 + 0.5) * FIELD.width;
-      const my = (Math.cos(t * 0.7 + clock + index) * 0.5 + 0.5) * FIELD.height * 0.7;
-      context.fillStyle = `rgba(255,240,200,${0.05 + 0.06 * theme.light})`;
-      context.beginPath();
-      context.arc(mx, my, 1.5 + (index % 3), 0, TAU);
-      context.fill();
-    }
+  // A varnished, deterministic hash: same cell always gets the same blotch, so the ground never crawls.
+  function cellNoise(cx, cy) {
+    const n = Math.sin(cx * 127.1 + cy * 311.7) * 43758.5453;
+    return n - Math.floor(n);
   }
 
-  function drawGround(clock) {
-    const p = dayPhase(clock);
-    const warm = Math.max(0, 1 - Math.abs(p - 0.55) * 6);
-    const loam = hexMix('#3b4a38', '#4b3f30', warm * 0.5);
-    context.fillStyle = hexMix('#45563f', '#313d2f', Math.abs(p - 0.5));
-    context.beginPath();
-    context.moveTo(0, FIELD.height);
-    context.lineTo(0, FIELD.height * 0.62);
-    context.bezierCurveTo(FIELD.width * 0.3, FIELD.height * 0.46, FIELD.width * 0.6, FIELD.height * 0.74, FIELD.width, FIELD.height * 0.54);
-    context.lineTo(FIELD.width, FIELD.height);
-    context.closePath();
-    context.fill();
-    context.fillStyle = loam;
-    context.beginPath();
-    context.moveTo(0, FIELD.height);
-    context.lineTo(0, FIELD.height * 0.82);
-    context.bezierCurveTo(FIELD.width * 0.35, FIELD.height * 0.72, FIELD.width * 0.7, FIELD.height * 0.94, FIELD.width, FIELD.height * 0.78);
-    context.lineTo(FIELD.width, FIELD.height);
-    context.closePath();
-    context.fill();
+  // The whole ground, top-down and edge to edge: the base loam, then a lattice of soft darker and
+  // lighter patches scattered evenly over all 1280x720, then grass strokes everywhere too, then drifting
+  // spores that sit just above the soil. Every shape is flat under the eye, so the field reads as one
+  // unbroken floor of the vale wherever the eye falls.
+  function drawMoors(tone, clock) {
+    context.fillStyle = tone.base;
+    context.fillRect(0, 0, FIELD.width, FIELD.height);
+
+    const cell = 74;
+    const cols = Math.ceil(FIELD.width / cell) + 1;
+    const rows = Math.ceil(FIELD.height / cell) + 1;
+    for (let gy = -1; gy < rows; gy += 1) {
+      for (let gx = -1; gx < cols; gx += 1) {
+        const h = cellNoise(gx + 0.5, gy + 0.5);
+        const px = gx * cell + cell * 0.5 + (h - 0.5) * cell;
+        const py = gy * cell + cell * 0.5 + (cellNoise(gy + 0.5, gx + 3.3) - 0.5) * cell;
+        const rad = cell * (0.32 + h * 0.5);
+        context.fillStyle = h > 0.52 ? tone.lit : tone.dark;
+        context.globalAlpha = 0.06 + Math.abs(h - 0.5) * 0.14;
+        context.beginPath();
+        context.arc(px, py, rad, 0, TAU);
+        context.fill();
+      }
+    }
+    context.globalAlpha = 1;
+
     context.strokeStyle = 'rgba(220,235,205,0.08)';
     context.lineWidth = 2;
-    for (let index = 0; index < 90; index += 1) {
+    for (let index = 0; index < 170; index += 1) {
       const gx = ((index * 149) % 1279) + (index % 7) * 3;
-      const gy = 120 + ((index * 83) % 580);
+      const gy = ((index * 211) % 716) + 2;
       context.beginPath();
       context.moveTo(gx, gy);
       context.lineTo(gx - 4, gy - 9);
       context.moveTo(gx, gy);
       context.lineTo(gx + 5, gy - 7);
       context.stroke();
+    }
+
+    for (let index = 0; index < 42; index += 1) {
+      const t = clock * 0.12 + index * 0.137;
+      const mx = (Math.sin(t) * 0.5 + 0.5) * FIELD.width;
+      const my = (Math.cos(t * 0.7 + clock + index) * 0.5 + 0.5) * FIELD.height;
+      context.fillStyle = `rgba(255,240,200,${0.05 + 0.06 * tone.light})`;
+      context.beginPath();
+      context.arc(mx, my, 1.5 + (index % 3), 0, TAU);
+      context.fill();
     }
   }
 
@@ -281,6 +279,10 @@ export function createRenderer(canvas) {
       const pulse = 0.6 + Math.sin(clock * 5 + structure.wobble) * 0.12;
       if (structure.kind === 'pyre') {
         glow(structure.x, structure.y, structure.light, 'rgba(255,180,95,0.5)', 'rgba(255,140,60,0.14)', 0.7);
+        context.fillStyle = 'rgba(0,0,0,0.24)';
+        context.beginPath();
+        context.ellipse(structure.x, structure.y + 14, 26, 10, 0, 0, TAU);
+        context.fill();
         context.fillStyle = '#3d4038';
         for (let log = 0; log < 4; log += 1) {
           context.beginPath();
@@ -307,6 +309,10 @@ export function createRenderer(canvas) {
         context.arc(structure.x, structure.y, structure.ward, 0, TAU);
         context.stroke();
         context.restore();
+        context.fillStyle = 'rgba(0,0,0,0.24)';
+        context.beginPath();
+        context.ellipse(structure.x + 1, structure.y + 8, 15, 6, 0, 0, TAU);
+        context.fill();
         context.fillStyle = '#8f9aa8';
         context.beginPath();
         context.moveTo(structure.x - 12, structure.y + 6);
@@ -321,6 +327,10 @@ export function createRenderer(canvas) {
         context.fill();
       }
     }
+  }
+
+  function flashing(hit, base) {
+    return hit ? '#ffd9e6' : base;
   }
 
   function drawCreatures(creatures, clock) {
@@ -382,10 +392,6 @@ export function createRenderer(canvas) {
         }
       }
     }
-  }
-
-  function flashing(hit, base) {
-    return hit ? '#ffd9e6' : base;
   }
 
   function drawParticles(particles, floating) {
@@ -539,22 +545,22 @@ export function createRenderer(canvas) {
     context.textAlign = 'left';
   }
 
-  /** The whole frame: sky, ground, plots, structures, the dark's gloom, creatures, keeper, motes, HUD. */
+  // The whole frame, top-down: the ground under everything, then the plots, fires, the dark's creatures,
+  // the keeper and motes, the night veil over the soil, then the HUD.
   function draw(world, screen) {
     const state = world.state;
     const clock = state.clock;
-    const theme = skyFor(clock);
+    const tone = groundTone(clock);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.fillStyle = '#0b0f14';
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
 
-    drawSky(theme, clock);
-    drawGround(clock);
+    drawMoors(tone, clock);
 
     // the night's blue veil, fading over the vale; a wardstone or pyre punches it full
-    if (theme.darkness > 0.02) {
-      context.fillStyle = `rgba(16,22,48,${theme.darkness * 0.62})`;
+    if (tone.darkness > 0.02) {
+      context.fillStyle = `rgba(16,22,48,${tone.darkness * 0.62})`;
       context.fillRect(0, 0, FIELD.width, FIELD.height);
       context.save();
       context.globalCompositeOperation = 'destination-out';
